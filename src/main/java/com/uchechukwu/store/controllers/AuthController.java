@@ -1,10 +1,7 @@
 package com.uchechukwu.store.controllers;
 
 import com.uchechukwu.store.api_builder_response.ApiResponse;
-import com.uchechukwu.store.dtos.request.LoginRequest;
-import com.uchechukwu.store.dtos.request.ResendVerificationRequest;
-import com.uchechukwu.store.dtos.request.UserRequestDto;
-import com.uchechukwu.store.dtos.request.VerifyEmailRequest;
+import com.uchechukwu.store.dtos.request.*;
 import com.uchechukwu.store.dtos.response.TokenResponse;
 import com.uchechukwu.store.dtos.response.UserResponseDto;
 import com.uchechukwu.store.service.AuthenticationService;
@@ -122,6 +119,12 @@ public class AuthController {
     public Object resendPasswordVerification(@Valid @RequestBody ResendVerificationRequest request) {
 
         return authService.resendPasswordResetLink(request.email());
+    }
+
+    @PostMapping("/reset-password")
+    @RateLimit(times = 4, seconds = 8)
+    public Object resetPassword(@Valid @RequestBody ResetPasswordRequest request) {
+        return authService.resetPassword(request);
     }
 
 

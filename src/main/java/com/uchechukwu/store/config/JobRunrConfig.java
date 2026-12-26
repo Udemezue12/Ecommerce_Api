@@ -4,7 +4,9 @@ import org.jobrunr.configuration.JobRunr;
 import org.jobrunr.scheduling.JobScheduler;
 import org.jobrunr.server.BackgroundJobServerConfiguration;
 import org.jobrunr.storage.StorageProvider;
+import org.jobrunr.storage.StorageProviderUtils.DatabaseOptions;
 import org.jobrunr.storage.sql.common.SqlStorageProviderFactory;
+import org.jobrunr.storage.sql.mariadb.MariaDbStorageProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -18,37 +20,36 @@ import java.util.UUID;
 
 @Configuration
 public class JobRunrConfig {
+
+    @Value("${spring.datasource.url}")
+    private String datasourceUrl;
+
     @Value("${spring.data.redis.url}")
     private String Url;
+
     @Value("${org.jobrunr.dashboard.enabled}")
     private boolean enableDashboard;
+
     @Value("${server.port}")
     private int serverPort;
 
-
     @Bean
-    public StorageProvider databaseStorageProvider(
-            DataSource dataSource) {
-
+    public StorageProvider databaseStorageProvider(DataSource dataSource) {
+        if (datasourceUrl != null && (datasourceUrl.contains("tidbcloud.com") || datasourceUrl.startsWith("jdbc:mariadb:"))) {
+            return new MariaDbStorageProvider(dataSource, DatabaseOptions.SKIP_CREATE);
+        }
         return SqlStorageProviderFactory
-                .using(dataSource);
+                .using(dataSource, null, DatabaseOptions.SKIP_CREATE);
     }
-
 
     @Bean
     public JobScheduler jobScheduler(StorageProvider databaseStorageProvider, ApplicationContext applicationContext) {
-
-        // var serverOptions = getServerOptions();
-
         return JobRunr.configure()
                 .useStorageProvider(databaseStorageProvider)
                 .useJobActivator(applicationContext::getBean)
                 .useBackgroundJobServer()
-//                .useDashboard()
                 .initialize()
                 .getJobScheduler();
-
-
     }
 
     private BackgroundJobServerConfiguration getServerOptions() {

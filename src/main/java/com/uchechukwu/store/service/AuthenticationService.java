@@ -9,6 +9,7 @@ import com.uchechukwu.store.dtos.request.UserRequestDto;
 import com.uchechukwu.store.dtos.request.VerifyEmailRequest;
 import com.uchechukwu.store.dtos.response.TokenResponse;
 import com.uchechukwu.store.dtos.response.UserResponseDto;
+import com.uchechukwu.store.entities.User;
 import com.uchechukwu.store.enums.JwtType;
 import com.uchechukwu.store.enums.UserRole;
 import com.uchechukwu.store.exceptions.BadRequestException;
@@ -23,7 +24,9 @@ import com.uchechukwu.store.verification.UserVerification;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.jobrunr.scheduling.JobScheduler;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -38,6 +41,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 public class AuthenticationService {
 
@@ -99,7 +103,7 @@ public class AuthenticationService {
         var savedUser = userRepository.save(user);
 
         if (savedUser.getEmail() != null) {
-            resendVerificationEmail(savedUser.getEmail());
+            sendEmail(savedUser);
         }
         return userMapper.getUserResponseDto(savedUser);
     }
@@ -204,54 +208,14 @@ public class AuthenticationService {
         var user = userRepository.findByEmail(email)
                 .orElse(null);
 
-        if (user != null) {
-
-            if (Boolean.TRUE.equals(
-                    user.getVerified())) {
-
-                return Map.of(
-                        "message",
-                        "Email already verified.");
-            }
-
-            var allowed = otpRateLimit
-                    .canRequestOtp(user.getEmail());
-
-            if (allowed) {
-
-                var otp = verificationService
-                        .generateOtp(user.getEmail());
-
-                var token = verificationService
-                        .generateVerifyToken(
-                                user.getEmail());
-
-                otpRateLimit
-                        .recordOtp(
-                                user.getEmail());
-                var userEmail = user.getEmail();
-                var name = user.getName();
-                var phoneNumber = user.getPhoneNumber();
-
-                jobScheduler.enqueue(
-                        () -> notificationService.sendVerificationEmail(userEmail,
-                                otp,
-                                name,
-                                token));
-                jobScheduler.enqueue(
-                        () -> notificationService.sendVerificationSms(
-                                phoneNumber,
-                                otp,
-                                name
-
-                        ));
-            }
-        }
+        Map<String, String> message = sendEmail(user);
+        if (message != null) return message;
 
         return Map.of(
                 "message",
                 "If the email exists, a verification message has been sent");
     }
+
 
     @Transactional
     public Object resendPasswordResetLink(
@@ -406,5 +370,43 @@ public class AuthenticationService {
                 "message",
                 "Password reset successfully");
     }
+
+    private @Nullable Map<String, String> sendEmail(User user) {
+        if (user == null) {
+            log.warn("sendEmail called with null user");
+            return null;
+        }
+
+        if (Boolean.TRUE.equals(user.getVerified())) {
+            log.info("User {} is already verified; skipping email", user.getEmail());
+            return Map.of("message", "Email already verified.");
+        }
+
+        var allowed = otpRateLimit.canRequestOtp(user.getEmail());
+        log.info("OTP rate limit check for {}: allowed={}", user.getEmail(), allowed);
+
+        if (allowed) {
+            var otp = verificationService.generateOtp(user.getEmail());
+            var token = verificationService.generateVerifyToken(user.getEmail());
+
+            otpRateLimit.recordOtp(user.getEmail());
+
+            var userEmail = user.getEmail();
+            var name = user.getName();
+            var phoneNumber = user.getPhoneNumber();
+
+            log.info("Enqueuing verification email & SMS jobs for {}", userEmail);
+
+            var emailJobId = jobScheduler.enqueue(
+                    () -> notificationService.sendVerificationEmail(userEmail, otp, name, token));
+            var smsJobId = jobScheduler.enqueue(
+                    () -> notificationService.sendVerificationSms(phoneNumber, otp, name));
+
+            log.info("Enqueued JobRunr jobs -> emailJobId={}, smsJobId={}", emailJobId, smsJobId);
+        }
+
+        return null;
+    }
+
 
 }

@@ -51,9 +51,13 @@ spring:
 
 
 org:
+
+
+
   jobrunr:
     background-job-server:
       enabled: true
+
     dashboard:
       enabled: false
       # port: 8081
@@ -61,6 +65,7 @@ org:
       default-number-of-retries: 5
     database:
       type: mysql
+      skip-create: true
     job-scheduler:
       enabled: true
 
